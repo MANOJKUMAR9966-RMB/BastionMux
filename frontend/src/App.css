@@ -1,0 +1,95 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #0b0f19;
+  color: #e2e8f0;
+}
+body { margin: 0; }
+.container { max-width: 920px; margin: 0 auto; padding: 2rem 1.25rem; }
+.header h1 { margin: 0; font-size: 2rem; letter-spacing: 0.04em; }
+.header h1 span { color: #38bdf8; }
+.header p { margin: 0.25rem 0 1.5rem; color: #94a3b8; }
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+.stat-card {
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.stat-label { font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; }
+.stat-value { font-size: 1.35rem; font-weight: 700; }
+.stat-value.accent { color: #4ade80; }
+.stat-value.warn { color: #f59e0b; }
+
+.prompt-form { display: flex; flex-direction: column; gap: 0.75rem; }
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: #111827;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 0.9rem;
+  font-size: 0.95rem;
+  resize: vertical;
+}
+textarea:focus { outline: none; border-color: #38bdf8; }
+button {
+  align-self: flex-end;
+  background: #38bdf8;
+  color: #0b0f19;
+  border: none;
+  border-radius: 8px;
+  padding: 0.65rem 1.4rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.error-box {
+  margin-top: 1rem;
+  background: #450a0a;
+  border: 1px solid #991b1b;
+  color: #fecaca;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+}
+
+.result-card {
+  margin-top: 1.25rem;
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 12px;
+  padding: 1.1rem;
+}
+.badges { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.9rem; }
+.badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+}
+.badge.local { background: #1e3a8a; color: #bfdbfe; }
+.badge.cloud { background: #4c1d95; color: #ddd6fe; }
+.badge.hit { background: #14532d; color: #bbf7d0; }
+.badge.miss { background: #334155; color: #e2e8f0; }
+.badge.airlock { background: #78350f; color: #fde68a; }
+.badge.neutral { background: #1e293b; color: #cbd5e1; }
+
+.answer {
+  margin: 0;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-family: inherit;
+  line-height: 1.55;
+  color: #f1f5f9;
+}
