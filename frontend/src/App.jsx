@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import ControlBar from "./components/ControlBar";
-import LatencyBars from "./components/LatencyBars";
-import AuditPanel from "./components/AuditPanel";
+import AnalyticsChart from "./components/AnalyticsChart";
 
 const API_BASE = "http://127.0.0.1:8000";
 
@@ -31,6 +30,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [redactions, setRedactions] = useState([]);
   const [routeFilter, setRouteFilter] = useState("");
+  const [activeTab, setActiveTab] = useState("spans");
 
   const refreshObservability = useCallback(async () => {
     try {
@@ -39,305 +39,404 @@ export default function App() {
         fetch(`${API_BASE}/health`),
         fetch(`${API_BASE}/telemetry`),
         fetch(hUrl),
-        fetch(`${API_BASE}/audit/redactions?limit=50`),
+        fetch(`${API_BASE}/redactions?limit=50`),
       ]);
       if (hRes.ok) setHealth(await hRes.json());
-      if (tRes.ok) setStats(await tRes.json());
-      if (histRes.ok) setHistory((await histRes.json()).items || []);
-      if (redRes.ok) setRedactions((await redRes.json()).items || []);
+      if (tRes.ok) {
+        const t = await tRes.json();
+        setStats((prev) => ({ ...prev, ...t }));
+      }
+      if (histRes.ok) {
+        const data = await histRes.json();
+        setHistory(Array.isArray(data) ? data : data.items || data.history || []);
+      }
+      if (redRes.ok) {
+        const r = await redRes.json();
+        setRedactions(Array.isArray(r) ? r : r.items || r.redactions || []);
+      }
     } catch {
-      // Backend may be restarting
+      // backend might be restarting
     }
   }, [routeFilter]);
 
   useEffect(() => {
     refreshObservability();
+    const id = setInterval(refreshObservability, 5000);
+    return () => clearInterval(id);
   }, [refreshObservability]);
 
   const handleSend = async () => {
-    const trimmed = prompt.trim();
-    if (!trimmed || loading) return;
-
+    if (!prompt.trim() || loading) return;
     setLoading(true);
     setError("");
+    setResult(null);
     setStreamText("");
 
     try {
-      if (streaming) {
-        const res = await fetch(`${API_BASE}/ask/stream`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Aegis-Key": apiKey,
-          },
-          body: JSON.stringify({ prompt: trimmed, alias }),
-        });
+      const endpoint = streaming ? "/ask/stream" : "/ask";
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": apiKey,
+        },
+        body: JSON.stringify({ prompt, model: alias, alias }),
+      });
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData?.detail?.reason || errData?.detail || `HTTP ${res.status}`);
-        }
+      if (!res.ok) {
+        const errText = await res.text();
+        setError(`HTTP ${res.status}: ${errText}`);
+        return;
+      }
 
+      if (streaming && res.body) {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
-        let buffer = "";
-        let assembled = "";
-        let finalMeta = null;
-
+        let acc = "";
         while (true) {
-          const { done, value } = await reader.read();
+          const { value, done } = await reader.read();
           if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const chunks = buffer.split("\n\n");
-          buffer = chunks.pop() || "";
-
-          for (const chunk of chunks) {
-            const eventLine = chunk.split("\n").find((l) => l.startsWith("event: "));
-            const dataLine = chunk.split("\n").find((l) => l.startsWith("data: "));
-            if (!eventLine || !dataLine) continue;
-            const eventType = eventLine.slice(7).trim();
-            const payload = JSON.parse(dataLine.slice(6));
-
-            if (eventType === "token") {
-              assembled += payload.text;
-              setStreamText(assembled);
-            } else if (eventType === "done") {
-              finalMeta = payload;
-            } else if (eventType === "error") {
-              throw new Error(payload.message || "Stream error");
-            }
-          }
+          acc += decoder.decode(value, { stream: true });
+          setStreamText(acc);
         }
-
-        setResult({
-          response: assembled,
-          route: finalMeta?.route || "local",
-          model: finalMeta?.model || "qwen2.5:3b",
-          route_reason: finalMeta?.route_reason || "Streamed response",
-          cache_tier: finalMeta?.cache_tier || "MISS",
-          complexity_score: finalMeta?.complexity_score ?? 0,
-          timings: finalMeta?.timings || null,
-          cost: finalMeta?.cost || null,
-          flags: [],
-        });
       } else {
-        const res = await fetch(`${API_BASE}/ask`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Aegis-Key": apiKey,
-          },
-          body: JSON.stringify({ prompt: trimmed, alias }),
-        });
-
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data?.detail?.reason || data?.detail || `HTTP ${res.status}`);
-        }
+        const data = await res.json();
         setResult(data);
       }
       await refreshObservability();
-    } catch (err) {
-      setError(err.message || "Request failed");
+    } catch (e) {
+      setError(e.message || "Request failed");
     } finally {
       setLoading(false);
     }
   };
 
-  const statCards = [
-    { label: "Total Requests", value: stats.total_requests, color: "#f8fafc" },
-    { label: "Cache Hits", value: stats.cache_hits, color: "#22c55e" },
-    { label: "Local Calls", value: stats.local_calls, color: "#38bdf8" },
-    { label: "Cloud Calls", value: stats.cloud_calls, color: "#a78bfa" },
-    { label: "Airlock Blocks", value: stats.airlock_blocks, color: "#fb923c" },
-    { label: "Avg Latency", value: `${Number(stats.avg_latency_ms || 0).toFixed(1)} ms`, color: "#facc15" },
-    { label: "p50 / p95", value: `${Number(stats.p50_ms || 0).toFixed(0)} / ${Number(stats.p95_ms || 0).toFixed(0)} ms`, color: "#e2e8f0" },
-    { label: "Cost Saved", value: `$${Number(stats.saved_usd || 0).toFixed(5)}`, color: "#4ade80" },
-  ];
+  const handleKeyDown = (e) => {
+    if (e.ctrlKey && e.key === "Enter") {
+      e.preventDefault();
+      handleSend();
+    }
+  };
 
-  const activeAnswer = streaming && loading ? streamText : result?.response;
+  const hitRate =
+    stats.total_requests > 0
+      ? ((stats.cache_hits / stats.total_requests) * 100).toFixed(1)
+      : "0.0";
+
+  const localPct =
+    stats.total_requests > 0
+      ? ((stats.local_calls / stats.total_requests) * 100).toFixed(1)
+      : "0.0";
+
+  const routeBadgeClass = (route = "") => {
+    const r = String(route).toLowerCase();
+    if (r.includes("cache")) return "badge-route badge-cache";
+    if (r.includes("local")) return "badge-route badge-local";
+    if (r.includes("block") || r.includes("airlock")) return "badge-route badge-blocked";
+    return "badge-route badge-cloud";
+  };
 
   return (
-    <div style={styles.page}>
-      <div style={styles.container}>
-        <header style={styles.header}>
-          <h1 style={styles.title}>
-            AEGIS <span style={{ color: "#38bdf8" }}>Engine</span>
-          </h1>
-          <p style={styles.subtitle}>Hybrid Local-and-Cloud AI Inference Router &amp; Security Control Plane</p>
-        </header>
+    <div className="aegis-shell">
+      <ControlBar health={health} onRefresh={refreshObservability} />
 
-        <div style={styles.grid}>
-          {statCards.map((c) => (
-            <div key={c.label} style={styles.statCard}>
-              <div style={styles.statLabel}>{c.label}</div>
-              <div style={{ ...styles.statValue, color: c.color }}>{c.value}</div>
-            </div>
-          ))}
+      {/* 8 KPI Cards (4x2 Architectural Grid) */}
+      <section className="kpi-grid">
+        <div className="kpi-card">
+          <div className="kpi-label">Total Requests</div>
+          <div className="kpi-value-row">
+            <span className="kpi-value">{stats.total_requests}</span>
+          </div>
+          <div className="kpi-sub">All routed &amp; cached spans</div>
         </div>
 
-        <ControlBar
-          apiKey={apiKey}
-          setApiKey={setApiKey}
-          alias={alias}
-          setAlias={setAlias}
-          streaming={streaming}
-          setStreaming={setStreaming}
-          health={health}
-          onRefresh={refreshObservability}
-        />
+        <div className="kpi-card">
+          <div className="kpi-label">Cache Hits</div>
+          <div className="kpi-value-row">
+            <span className="kpi-value">{stats.cache_hits}</span>
+            <span className="kpi-badge">{hitRate}% rate</span>
+          </div>
+          <div className="kpi-sub">
+            {stats.local_calls} local · {stats.cloud_calls} cloud
+          </div>
+        </div>
 
-        <div style={styles.composer}>
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ask Aegis anything (try a secret or email to test the C++ Airlock)..."
-            rows={4}
-            style={styles.textarea}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) handleSend();
-            }}
-          />
-          <div style={styles.actions}>
-            <span style={styles.hint}>Ctrl + Enter to send</span>
-            <button onClick={handleSend} disabled={loading} style={styles.sendBtn}>
-              {loading ? "Routing..." : streaming ? "Stream to Aegis" : "Send to Aegis"}
+        <div className="kpi-card">
+          <div className="kpi-label">Local Calls</div>
+          <div className="kpi-value-row">
+            <span className="kpi-value">{stats.local_calls}</span>
+          </div>
+          <div className="kpi-sub">{localPct}% of total volume</div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-label">Cloud Calls</div>
+          <div className="kpi-value-row">
+            <span className={`kpi-value ${stats.cloud_calls === 0 ? "muted" : ""}`}>
+              {stats.cloud_calls}
+            </span>
+          </div>
+          <div className="kpi-sub">
+            {stats.cloud_calls === 0 ? "0% upstream cloud load" : "Escalated via router"}
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-label">Airlock Blocks</div>
+          <div className="kpi-value-row">
+            <span className={`kpi-value ${stats.airlock_blocks > 0 ? "vermilion" : ""}`}>
+              {stats.airlock_blocks}
+            </span>
+          </div>
+          <div className="kpi-sub">Sensitive leaks prevented</div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-label">Avg Latency</div>
+          <div className="kpi-value-row">
+            <span className="kpi-value">
+              {Number(stats.avg_latency_ms || 0).toFixed(1)} ms
+            </span>
+          </div>
+          <div className="kpi-sub">C++ Daemon IPC: ~0.11 ms</div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-label">P50 / P95</div>
+          <div className="kpi-value-row">
+            <span className="kpi-value">
+              {Math.round(stats.p50_ms || 0)} / {Math.round(stats.p95_ms || 0)} ms
+            </span>
+          </div>
+          <div className="kpi-sub">Median vs. tail latency</div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-label">Cost Saved</div>
+          <div className="kpi-value-row">
+            <span className="kpi-value">${Number(stats.saved_usd || 0).toFixed(5)}</span>
+            <span className="kpi-badge">+100% avoided</span>
+          </div>
+          <div className="kpi-sub">Estimated cloud spend saved</div>
+        </div>
+      </section>
+
+      {/* Split Row: Composer + Live Traffic & Latency Graph */}
+      <section className="mid-grid">
+        <div className="panel">
+          <div className="panel-header">
+            <span className="panel-title">AI Command Center / Composer</span>
+            <span className="hint">{loading ? "Routing..." : "Ready"}</span>
+          </div>
+          <div className="panel-body">
+            <div className="controls-row">
+              <div className="field">
+                <label>Virtual Key</label>
+                <select
+                  className="select-input"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                >
+                  <option value="dev-student-key">dev-student (all aliases, cloud allowed)</option>
+                  <option value="rate-test-tenant">rate-test-tenant</option>
+                  <option value="local-only-key">local-only-key</option>
+                </select>
+              </div>
+
+              <div className="field">
+                <label>Model Alias</label>
+                <select
+                  className="select-input"
+                  value={alias}
+                  onChange={(e) => setAlias(e.target.value)}
+                >
+                  <option value="aegis/auto">aegis/auto</option>
+                  <option value="aegis/local">aegis/local</option>
+                  <option value="aegis/cloud">aegis/cloud</option>
+                </select>
+              </div>
+
+              <div className="field">
+                <label>Mode</label>
+                <select
+                  className="select-input"
+                  value={streaming ? "stream" : "standard"}
+                  onChange={(e) => setStreaming(e.target.value === "stream")}
+                >
+                  <option value="standard">Standard /ask</option>
+                  <option value="stream">Stream /ask/stream</option>
+                </select>
+              </div>
+            </div>
+
+            <textarea
+              className="prompt-textarea"
+              placeholder="Ask Aegis anything (try a secret or email to test the C++ Airlock)..."
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={handleKeyDown}
+            />
+
+            <div className="composer-footer">
+              <span className="hint">Ctrl + Enter to send</span>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={handleSend}
+                disabled={loading || !prompt.trim()}
+              >
+                {loading ? "Sending..." : "Send to Aegis →"}
+              </button>
+            </div>
+
+            {error && (
+              <div style={{ marginTop: 10, fontSize: 12, color: "var(--vermilion)" }}>
+                {error}
+              </div>
+            )}
+
+            {(result || streamText) && (
+              <div
+                className="mono"
+                style={{
+                  marginTop: 12,
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-subtle)",
+                  fontSize: 11.5,
+                  maxHeight: 140,
+                  overflowY: "auto",
+                  whiteSpace: "pre-wrap",
+                }}
+              >
+                {streamText || result?.response || result?.answer || JSON.stringify(result, null, 2)}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <AnalyticsChart spans={history} />
+      </section>
+
+      {/* Telemetry Table */}
+      <section className="panel">
+        <div className="table-toolbar">
+          <div className="tabs">
+            <button
+              type="button"
+              className={`tab-btn ${activeTab === "spans" ? "active" : ""}`}
+              onClick={() => setActiveTab("spans")}
+            >
+              Request Spans ({stats.total_requests || history.length})
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${activeTab === "redactions" ? "active" : ""}`}
+              onClick={() => setActiveTab("redactions")}
+            >
+              Redaction Audit ({stats.airlock_blocks || redactions.length})
+            </button>
+          </div>
+
+          <div className="table-actions">
+            {activeTab === "spans" && (
+              <select
+                className="select-input"
+                style={{ height: 30 }}
+                value={routeFilter}
+                onChange={(e) => setRouteFilter(e.target.value)}
+              >
+                <option value="">All Routes</option>
+                <option value="cache">cache</option>
+                <option value="local">local</option>
+                <option value="cloud">cloud</option>
+              </select>
+            )}
+            <button type="button" className="btn-secondary" onClick={refreshObservability}>
+              Refresh
             </button>
           </div>
         </div>
 
-        {error && <div style={styles.errorBox}>{error}</div>}
-
-        {(activeAnswer || result) && (
-          <div style={styles.responseCard}>
-            <div style={styles.metaRow}>
-              <span style={styles.pill}>
-                Route: {(result?.route || "STREAM").toUpperCase()} ({result?.model || "qwen2.5:3b"})
-              </span>
-              <span style={{ ...styles.pill, background: result?.cache_tier && result.cache_tier !== "MISS" ? "#14532d" : "#1e293b" }}>
-                CACHE: {result?.cache_tier || "MISS"}
-              </span>
-              <span style={styles.pill}>
-                Complexity: {result?.complexity_score ?? 0}/10
-              </span>
-              {result?.timings?.total_ms != null && (
-                <span style={styles.pill}>
-                  {Number(result.timings.total_ms).toFixed(2)} ms
-                </span>
-              )}
-              {result?.cost?.saved_usd != null && (
-                <span style={{ ...styles.pill, color: "#4ade80" }}>
-                  Saved: ${Number(result.cost.saved_usd).toFixed(6)}
-                </span>
-              )}
-            </div>
-
-            {result?.route_reason && (
-              <div style={styles.reason}>{result.route_reason}</div>
-            )}
-
-            <div style={styles.answerText}>{activeAnswer}</div>
-
-            <LatencyBars timings={result?.timings} />
-          </div>
-        )}
-
-        <AuditPanel
-          history={history}
-          redactions={redactions}
-          onRefresh={refreshObservability}
-          routeFilter={routeFilter}
-          setRouteFilter={setRouteFilter}
-        />
-      </div>
+        <div className="table-wrap">
+          {activeTab === "spans" ? (
+            <table className="telemetry">
+              <thead>
+                <tr>
+                  <th>Trace ID</th>
+                  <th>Tenant</th>
+                  <th>Route</th>
+                  <th>Cache</th>
+                  <th>Total ms</th>
+                  <th>Saved USD</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ color: "var(--ink-muted)" }}>
+                      No request spans yet. Send a prompt above to populate live telemetry.
+                    </td>
+                  </tr>
+                ) : (
+                  history.map((row, i) => (
+                    <tr key={row.trace_id || i}>
+                      <td className="mono">{row.trace_id || "-"}</td>
+                      <td>{row.tenant || row.tenant_id || "dev-student"}</td>
+                      <td>
+                        <span className={routeBadgeClass(row.route)}>
+                          {row.route || "unknown"}
+                        </span>
+                      </td>
+                      <td>{row.cache_tier || row.cache || "-"}</td>
+                      <td className="mono">
+                        {Number(row.total_ms ?? row.latency_ms ?? 0).toFixed(1)} ms
+                      </td>
+                      <td className="mono">${Number(row.saved_usd || 0).toFixed(5)}</td>
+                      <td style={{ color: "var(--ink-secondary)" }}>{row.reason || "-"}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="telemetry">
+              <thead>
+                <tr>
+                  <th>Trace ID</th>
+                  <th>Tenant</th>
+                  <th>Rule / Finding</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {redactions.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} style={{ color: "var(--ink-muted)" }}>
+                      No redactions recorded yet. Try sending a prompt containing an email or API key.
+                    </td>
+                  </tr>
+                ) : (
+                  redactions.map((row, i) => (
+                    <tr key={row.trace_id || i}>
+                      <td className="mono">{row.trace_id || "-"}</td>
+                      <td>{row.tenant || row.tenant_id || "dev-student"}</td>
+                      <td>{row.reason || row.rule || row.finding || "sensitive_data"}</td>
+                      <td>
+                        <span className="badge-route badge-blocked">
+                          {row.action || "REDACTED"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
-
-const styles = {
-  page: {
-    minHeight: "100vh",
-    background: "#020617",
-    color: "#f8fafc",
-    fontFamily: "system-ui, -apple-system, sans-serif",
-    padding: "24px 16px 48px",
-  },
-  container: { maxWidth: "980px", margin: "0 auto" },
-  header: { textAlign: "center", marginBottom: "20px" },
-  title: { margin: 0, fontSize: "34px", fontWeight: 800, letterSpacing: "-0.02em" },
-  subtitle: { margin: "6px 0 0", color: "#94a3b8", fontSize: "14px" },
-  grid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-    gap: "10px",
-    marginBottom: "16px",
-  },
-  statCard: {
-    background: "#0f172a",
-    border: "1px solid #1e293b",
-    borderRadius: "10px",
-    padding: "12px 14px",
-    textAlign: "center",
-  },
-  statLabel: { fontSize: "11px", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" },
-  statValue: { fontSize: "20px", fontWeight: 700, marginTop: "4px" },
-  composer: {
-    background: "#0f172a",
-    border: "1px solid #1e293b",
-    borderRadius: "10px",
-    padding: "12px",
-  },
-  textarea: {
-    width: "100%",
-    boxSizing: "border-box",
-    background: "#020617",
-    color: "#f8fafc",
-    border: "1px solid #334155",
-    borderRadius: "8px",
-    padding: "10px 12px",
-    fontSize: "14px",
-    resize: "vertical",
-    outline: "none",
-  },
-  actions: { display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px" },
-  hint: { fontSize: "12px", color: "#64748b" },
-  sendBtn: {
-    background: "#38bdf8",
-    color: "#020617",
-    border: "none",
-    borderRadius: "8px",
-    padding: "8px 18px",
-    fontSize: "13px",
-    fontWeight: 700,
-    cursor: "pointer",
-  },
-  errorBox: {
-    marginTop: "12px",
-    padding: "10px 14px",
-    borderRadius: "8px",
-    background: "#450a0a",
-    border: "1px solid #991b1b",
-    color: "#fecaca",
-    fontSize: "13px",
-  },
-  responseCard: {
-    marginTop: "16px",
-    background: "#0f172a",
-    border: "1px solid #1e293b",
-    borderRadius: "10px",
-    padding: "14px 16px",
-  },
-  metaRow: { display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "8px" },
-  pill: {
-    fontSize: "11px",
-    fontWeight: 600,
-    padding: "4px 8px",
-    borderRadius: "6px",
-    background: "#1e293b",
-    border: "1px solid #334155",
-    color: "#e2e8f0",
-  },
-  reason: { fontSize: "12px", color: "#94a3b8", marginBottom: "10px" },
-  answerText: { whiteSpace: "pre-wrap", lineHeight: 1.55, fontSize: "14px", color: "#f1f5f9" },
-};
-
