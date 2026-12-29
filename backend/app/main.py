@@ -1,3 +1,5 @@
+from app.ratelimit import limiter
+from fastapi.responses import JSONResponse
 import os
 import time
 from typing import Any, Dict, Optional
@@ -342,3 +344,36 @@ def get_telemetry() -> Dict[str, Any]:
         "saved_usd": data["cost"]["saved_usd"],
     }
 
+
+
+SIMULATE_CLOUD_FAILURE: bool = False
+
+@app.post("/admin/simulate-cloud-failure")
+def set_simulate_cloud_failure(enabled: bool):
+    global SIMULATE_CLOUD_FAILURE
+    SIMULATE_CLOUD_FAILURE = enabled
+    return {"simulate_cloud_failure": SIMULATE_CLOUD_FAILURE}
+
+
+@app.middleware("http")
+async def tenant_rate_limit_middleware(request, call_next):
+    if request.url.path in ("/ask", "/ask/stream") and request.method == "POST":
+        tenant_id = request.headers.get("X-API-Key") or request.headers.get("x-virtual-key") or (request.client.host if request.client else "anon")
+        allowed, retry_after, remaining = limiter.allow(tenant_id)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": "rate_limit_exceeded",
+                    "detail": f"Rate limit exceeded for tenant. Retry after {retry_after:.1f}s.",
+                    "retry_after_sec": round(retry_after, 2),
+                },
+                headers={
+                    "Retry-After": str(max(1, int(round(retry_after)))),
+                    "X-RateLimit-Remaining": "0",
+                },
+            )
+        response = await call_next(request)
+        response.headers["X-RateLimit-Remaining"] = str(remaining)
+        return response
+    return await call_next(request)

@@ -184,6 +184,7 @@ export default function App() {
           streaming={streaming}
           setStreaming={setStreaming}
           health={health}
+          onRefresh={refreshObservability}
         />
 
         <div style={styles.composer}>
@@ -339,3 +340,4 @@ const styles = {
   reason: { fontSize: "12px", color: "#94a3b8", marginBottom: "10px" },
   answerText: { whiteSpace: "pre-wrap", lineHeight: 1.55, fontSize: "14px", color: "#f1f5f9" },
 };
+

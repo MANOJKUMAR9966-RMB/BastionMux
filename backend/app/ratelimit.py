@@ -96,3 +96,48 @@ def estimate_tokens(text: str) -> int:
 
 # Shared gateway singleton
 rate_limiter = DualRateLimiter(window_s=60)
+
+import threading
+import time
+from dataclasses import dataclass
+from typing import Dict, Tuple
+
+
+@dataclass
+class Bucket:
+    tokens: float
+    last_refill: float
+
+
+class TokenBucketLimiter:
+    """Thread-safe per-tenant token bucket rate limiter."""
+
+    def __init__(self, capacity: int = 10, refill_per_sec: float = 10.0 / 60.0) -> None:
+        self.capacity = float(capacity)
+        self.refill_per_sec = refill_per_sec
+        self._buckets: Dict[str, Bucket] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, tenant_id: str, cost: float = 1.0) -> Tuple[bool, float, int]:
+        """Returns (allowed, retry_after_sec, remaining_tokens)."""
+        now = time.monotonic()
+        with self._lock:
+            bucket = self._buckets.get(tenant_id)
+            if bucket is None:
+                bucket = Bucket(tokens=self.capacity, last_refill=now)
+                self._buckets[tenant_id] = bucket
+
+            elapsed = max(0.0, now - bucket.last_refill)
+            bucket.tokens = min(self.capacity, bucket.tokens + elapsed * self.refill_per_sec)
+            bucket.last_refill = now
+
+            if bucket.tokens >= cost:
+                bucket.tokens -= cost
+                return True, 0.0, int(bucket.tokens)
+
+            needed = cost - bucket.tokens
+            retry_after = needed / self.refill_per_sec if self.refill_per_sec > 0 else 60.0
+            return False, retry_after, 0
+
+
+limiter = TokenBucketLimiter(capacity=10, refill_per_sec=10.0 / 60.0)

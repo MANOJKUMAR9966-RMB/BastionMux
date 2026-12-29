@@ -35,11 +35,7 @@ bool luhn_valid(const std::string& digits) {
     return (sum % 10 == 0);
 }
 
-int main() {
-    std::stringstream buffer;
-    buffer << std::cin.rdbuf();
-    std::string text = buffer.str();
-
+std::string scan_text_json(const std::string& text) {
     std::vector<std::string> high_entropy_tokens;
     std::vector<std::string> luhn_cards;
 
@@ -71,16 +67,38 @@ int main() {
         }
     }
 
-    std::cout << "{\"high_entropy\":[";
+    std::ostringstream out;
+    out << "{\"high_entropy\":[";
     for (size_t i = 0; i < high_entropy_tokens.size(); ++i) {
-        if (i) std::cout << ",";
-        std::cout << "\"" << high_entropy_tokens[i] << "\"";
+        if (i) out << ",";
+        out << "\"" << high_entropy_tokens[i] << "\"";
     }
-    std::cout << "],\"cards\":[";
+    out << "],\"cards\":[";
     for (size_t i = 0; i < luhn_cards.size(); ++i) {
-        if (i) std::cout << ",";
-        std::cout << "\"" << luhn_cards[i] << "\"";
+        if (i) out << ",";
+        out << "\"" << luhn_cards[i] << "\"";
     }
-    std::cout << "]}";
+    out << "]}";
+    return out.str();
+}
+
+int main(int argc, char* argv[]) {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    bool daemon_mode = (argc > 1 && std::string(argv[1]) == "--daemon");
+    if (daemon_mode) {
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line == "__AEGIS_QUIT__") break;
+            std::cout << scan_text_json(line) << '\n' << std::flush;
+        }
+        return 0;
+    }
+
+    std::stringstream buffer;
+    buffer << std::cin.rdbuf();
+    std::cout << scan_text_json(buffer.str());
     return 0;
 }

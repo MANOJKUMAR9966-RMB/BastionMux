@@ -21,6 +21,17 @@ export default function ControlBar({
   setStreaming,
   health,
 }) {
+  const toggleCloudFailure = async () => {
+    const next = !health?.simulate_cloud_failure;
+    try {
+      await fetch(`http://127.0.0.1:8000/admin/simulate-cloud-failure?enabled=${next}`, {
+        method: "POST",
+      });
+      if (onRefresh) onRefresh();
+    } catch {
+      // ignore network error
+    }
+  };
   const cbState = health?.circuit?.state || "UNKNOWN";
   const cbColor =
     cbState === "CLOSED" ? "#22c55e" : cbState === "HALF_OPEN" ? "#eab308" : "#ef4444";
@@ -119,3 +130,4 @@ const styles = {
     background: "#1e293b",
   },
 };
+

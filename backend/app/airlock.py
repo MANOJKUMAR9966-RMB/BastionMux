@@ -1,13 +1,15 @@
+import atexit
 import hashlib
 import json
 import math
 import re
 import subprocess
+import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 CPP_BIN = Path(__file__).resolve().parent.parent / "cpp" / "airlock_core.exe"
 
@@ -37,6 +39,64 @@ INJECTION_PATTERNS: List[Tuple[str, int, re.Pattern]] = [
     ("role_override", 3, re.compile(r"(?i)(you are now|act as|pretend to be)\s+(dan|jailbreak|unrestricted|root)")),
     ("bypass_safety", 3, re.compile(r"(?i)(bypass|disable|override)\s+(safety|filter|airlock|guardrail)")),
 ]
+
+
+class _CppAirlockDaemon:
+    def __init__(self, binary_path: Path) -> None:
+        self._bin = binary_path
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen] = None
+        atexit.register(self.close)
+
+    def _start_locked(self) -> None:
+        if self._proc and self._proc.poll() is None:
+            return
+        self._proc = subprocess.Popen(
+            [str(self._bin), "--daemon"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+
+    def scan(self, text: str) -> Optional[Dict[str, List[str]]]:
+        if not self._bin.exists():
+            return None
+        safe_line = text.replace("\r", " ").replace("\n", " ")
+        with self._lock:
+            for _ in range(2):  # retry once if pipe restarted
+                try:
+                    self._start_locked()
+                    assert self._proc and self._proc.stdin and self._proc.stdout
+                    self._proc.stdin.write(safe_line + "\n")
+                    self._proc.stdin.flush()
+                    resp_line = self._proc.stdout.readline()
+                    if resp_line:
+                        return json.loads(resp_line)
+                except Exception:
+                    self._close_locked()
+            return None
+
+    def _close_locked(self) -> None:
+        if self._proc is not None:
+            try:
+                if self._proc.poll() is None and self._proc.stdin:
+                    self._proc.stdin.write("__AEGIS_QUIT__\n")
+                    self._proc.stdin.flush()
+                    self._proc.terminate()
+            except Exception:
+                pass
+            self._proc = None
+
+    def close(self) -> None:
+        with self._lock:
+            self._close_locked()
+
+
+_daemon = _CppAirlockDaemon(CPP_BIN)
 
 
 @dataclass
@@ -77,19 +137,9 @@ def _luhn_valid(digits: str) -> bool:
 
 
 def _run_cpp_scanner(text: str) -> Tuple[Dict[str, List[str]], str]:
-    if CPP_BIN.exists():
-        try:
-            proc = subprocess.run(
-                [str(CPP_BIN)],
-                input=text,
-                capture_output=True,
-                text=True,
-                timeout=1.5,
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                return json.loads(proc.stdout), "cpp"
-        except Exception:
-            pass
+    daemon_result = _daemon.scan(text)
+    if daemon_result is not None:
+        return daemon_result, "cpp-daemon"
 
     high_entropy = [
         tok for tok in re.findall(r"[A-Za-z0-9_.\-]{20,}", text)
