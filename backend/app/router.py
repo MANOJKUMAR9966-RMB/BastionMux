@@ -1,84 +1,86 @@
-import os
-import httpx
-from typing import Dict, Tuple
-from dotenv import load_dotenv
+import re
+from dataclasses import dataclass
+from typing import Optional
 
-load_dotenv()
+from app.governance import MODEL_ALIASES, VirtualKeyPolicy
+from app.resilience import CircuitBreaker, cloud_breaker
 
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
-LOCAL_MODEL = os.getenv("LOCAL_MODEL", "qwen2.5:3b")
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-CLOUD_MODEL = os.getenv("CLOUD_MODEL", "gemini-2.5-flash")
+HIGH_COMPLEXITY_KEYWORDS = re.compile(
+    r"(?i)\b(design|architect|distributed|system\s+design|prove|theorem|derive|"
+    r"optimize|algorithm|complexity|refactor|debug|microservice|kubernetes|"
+    r"concurrency|deadlock|neural|transformer|backprop|dynamic\s+programming)\b"
+)
 
-HIGH_COMPLEXITY_KEYWORDS = [
-    "debug", "optimize", "architecture", "multi-threaded", "distributed",
-    "system design", "prove", "derive", "analyze", "refactor", "algorithm",
-    "benchmark", "compare", "trade-off", "explain in detail"
-]
+
+@dataclass
+class RouteDecision:
+    route: str              # "local" or "cloud"
+    model: str              # physical model name
+    fallback_model: str     # backup model if primary fails
+    alias: str              # logical alias requested
+    complexity_score: int   # 0-10
+    route_reason: str       # human-readable explanation
+
 
 def score_complexity(prompt: str) -> int:
+    """Heuristic 0-10 complexity scorer."""
     score = 0
-    words = prompt.split()
-
-    # Length factor
-    if len(words) > 25:
+    length = len(prompt)
+    if length > 120:
         score += 2
-    if len(words) > 60:
+    if length > 300:
         score += 2
-
-    # Code / technical structure factor
-    if "`" in prompt or "def " in prompt or "class " in prompt or "#include" in prompt:
+    if "```" in prompt or "def " in prompt or "class " in prompt:
         score += 2
+    if HIGH_COMPLEXITY_KEYWORDS.search(prompt):
+        score += 3
+    if prompt.count("?") >= 2 or "\n" in prompt:
+        score += 1
+    return min(10, score)
 
-    # Reasoning keyword factor
-    lower = prompt.lower()
-    hits = sum(1 for kw in HIGH_COMPLEXITY_KEYWORDS if kw in lower)
-    score += min(hits, 4)
 
-    return score
+def decide_route(
+    prompt: str,
+    policy: VirtualKeyPolicy,
+    alias: str = "aegis/auto",
+    is_sensitive: bool = False,
+    injection_score: int = 0,
+    cloud_api_configured: bool = False,
+    breaker: Optional[CircuitBreaker] = None,
+) -> RouteDecision:
+    """Determine physical model, fallback, and explainable route_reason."""
+    cb = breaker or cloud_breaker
+    alias_cfg = MODEL_ALIASES.get(alias, MODEL_ALIASES["aegis/auto"])
+    local_model = alias_cfg["local"]
+    cloud_model = alias_cfg["cloud"]
+    complexity = score_complexity(prompt)
 
-def decide_route(is_sensitive: bool, complexity_score: int, threshold: int = 3) -> Tuple[str, str]:
-    if is_sensitive:
-        return "local", LOCAL_MODEL
-    if complexity_score >= threshold and GEMINI_API_KEY:
-        return "cloud", CLOUD_MODEL
-    return "local", LOCAL_MODEL
+    # 1. Hard privacy / alias / key gates -> always local
+    if alias == "aegis/private" or not cloud_model:
+        return RouteDecision("local", local_model, local_model, alias, complexity,
+                             "Forced local: private alias requested")
+    if not policy.allow_cloud:
+        return RouteDecision("local", local_model, local_model, alias, complexity,
+                             f"Forced local: tenant '{policy.tenant_id}' disallows cloud")
+    if is_sensitive or injection_score >= 3:
+        return RouteDecision("local", local_model, local_model, alias, complexity,
+                             "Forced local: sensitive data or prompt injection detected")
+    if not cloud_api_configured:
+        return RouteDecision("local", local_model, local_model, alias, complexity,
+                             "Routed local: no cloud API key configured")
 
-async def call_local_ollama(prompt: str, model: str = LOCAL_MODEL) -> str:
-    payload = {
-        "model": model,
-        "prompt": prompt,
-        "stream": False
-    }
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        resp = await client.post(OLLAMA_URL, json=payload)
-        resp.raise_for_status()
-        data = resp.json()
-        return data.get("response", "").strip()
+    # 2. Check if cloud is warranted (flagship always prefers cloud; auto escalates at >= 5)
+    wants_cloud = (alias == "aegis/flagship") or (complexity >= 5)
+    if wants_cloud:
+        if cb.allow_request():
+            reason = (
+                f"Escalated to cloud: flagship alias requested (score {complexity}/10)"
+                if alias == "aegis/flagship"
+                else f"Escalated to cloud: high-complexity prompt (score {complexity}/10)"
+            )
+            return RouteDecision("cloud", cloud_model, local_model, alias, complexity, reason)
+        return RouteDecision("local", local_model, local_model, alias, complexity,
+                             "Failover to local: cloud circuit breaker OPEN")
 
-async def call_cloud_gemini(prompt: str, model: str = CLOUD_MODEL) -> str:
-    from google import genai
-    client = genai.Client(api_key=GEMINI_API_KEY)
-    response = client.models.generate_content(
-        model=model,
-        contents=prompt
-    )
-    return (response.text or "").strip()
-
-async def execute_route(prompt: str, route: str, model: str) -> Dict[str, str]:
-    if route == "cloud":
-        try:
-            answer = await call_cloud_gemini(prompt, model)
-            return {"answer": answer, "route": "cloud", "model": model}
-        except Exception as e:
-            # Safe fallback to local Ollama if cloud fails
-            answer = await call_local_ollama(prompt, LOCAL_MODEL)
-            return {
-                "answer": answer,
-                "route": "local",
-                "model": LOCAL_MODEL,
-                "note": f"Cloud fallback triggered: {str(e)}"
-            }
-    else:
-        answer = await call_local_ollama(prompt, model)
-        return {"answer": answer, "route": "local", "model": model}
+    return RouteDecision("local", local_model, local_model, alias, complexity,
+                         f"Routed local: low-complexity prompt (score {complexity}/10)")
