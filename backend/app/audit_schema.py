@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Dict, List
 import uuid
 
-POLICY_VERSION = "aegis-airlock-v20.0"
+POLICY_VERSION = "BastionMux-airlock-v20.0"
 
 def enrich_audit_events(
     raw_events: List[Dict],

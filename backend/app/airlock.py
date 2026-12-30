@@ -85,7 +85,7 @@ class _CppAirlockDaemon:
         if self._proc is not None:
             try:
                 if self._proc.poll() is None and self._proc.stdin:
-                    self._proc.stdin.write("__AEGIS_QUIT__\n")
+                    self._proc.stdin.write("__BastionMux_QUIT__\n")
                     self._proc.stdin.flush()
                     self._proc.terminate()
             except Exception:

@@ -7,7 +7,7 @@ const API_BASE = "http://127.0.0.1:8000";
 export default function App() {
   const [prompt, setPrompt] = useState("");
   const [apiKey, setApiKey] = useState("dev-student-key");
-  const [alias, setAlias] = useState("aegis/auto");
+  const [alias, setAlias] = useState("BastionMux/auto");
   const [streaming, setStreaming] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -157,7 +157,7 @@ export default function App() {
   };
 
   return (
-    <div className="aegis-shell">
+    <div className="BastionMux-shell">
       <ControlBar health={health} onRefresh={refreshObservability} />
 
       {/* 8 KPI Cards (4x2 Architectural Grid) */}
@@ -270,9 +270,9 @@ export default function App() {
                   value={alias}
                   onChange={(e) => setAlias(e.target.value)}
                 >
-                  <option value="aegis/auto">aegis/auto</option>
-                  <option value="aegis/private">aegis/private (local only)</option>
-                  <option value="aegis/flagship">aegis/flagship (cloud Gemini)</option>
+                  <option value="BastionMux/auto">BastionMux/auto</option>
+                  <option value="BastionMux/private">BastionMux/private (local only)</option>
+                  <option value="BastionMux/flagship">BastionMux/flagship (cloud Gemini)</option>
                 </select>
               </div>
 
@@ -291,7 +291,7 @@ export default function App() {
 
             <textarea
               className="prompt-textarea"
-              placeholder="Ask Aegis anything (try a secret or email to test the C++ Airlock)..."
+              placeholder="Ask BastionMux anything (try a secret or email to test the C++ Airlock)..."
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -305,7 +305,7 @@ export default function App() {
                 onClick={handleSend}
                 disabled={loading || !prompt.trim()}
               >
-                {loading ? "Sending..." : "Send to Aegis →"}
+                {loading ? "Sending..." : "Send to BastionMux →"}
               </button>
             </div>
 

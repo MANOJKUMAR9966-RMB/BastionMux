@@ -91,7 +91,7 @@ int main(int argc, char* argv[]) {
         std::string line;
         while (std::getline(std::cin, line)) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line == "__AEGIS_QUIT__") break;
+            if (line == "__BastionMux_QUIT__") break;
             std::cout << scan_text_json(line) << '\n' << std::flush;
         }
         return 0;

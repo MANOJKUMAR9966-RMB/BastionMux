@@ -42,7 +42,7 @@ def score_complexity(prompt: str) -> int:
 def decide_route(
     prompt: str,
     policy: VirtualKeyPolicy,
-    alias: str = "aegis/auto",
+    alias: str = "BastionMux/auto",
     is_sensitive: bool = False,
     injection_score: int = 0,
     cloud_api_configured: bool = False,
@@ -50,13 +50,13 @@ def decide_route(
 ) -> RouteDecision:
     """Determine physical model, fallback, and explainable route_reason."""
     cb = breaker or cloud_breaker
-    alias_cfg = MODEL_ALIASES.get(alias, MODEL_ALIASES["aegis/auto"])
+    alias_cfg = MODEL_ALIASES.get(alias, MODEL_ALIASES["BastionMux/auto"])
     local_model = alias_cfg["local"]
     cloud_model = alias_cfg["cloud"]
     complexity = score_complexity(prompt)
 
     # 1. Hard privacy / alias / key gates -> always local
-    if alias == "aegis/private" or not cloud_model:
+    if alias == "BastionMux/private" or not cloud_model:
         return RouteDecision("local", local_model, local_model, alias, complexity,
                              "Forced local: private alias requested")
     if not policy.allow_cloud:
@@ -70,12 +70,12 @@ def decide_route(
                              "Routed local: no cloud API key configured")
 
     # 2. Check if cloud is warranted (flagship always prefers cloud; auto escalates at >= 5)
-    wants_cloud = (alias == "aegis/flagship") or (complexity >= 5)
+    wants_cloud = (alias == "BastionMux/flagship") or (complexity >= 5)
     if wants_cloud:
         if cb.allow_request():
             reason = (
                 f"Escalated to cloud: flagship alias requested (score {complexity}/10)"
-                if alias == "aegis/flagship"
+                if alias == "BastionMux/flagship"
                 else f"Escalated to cloud: high-complexity prompt (score {complexity}/10)"
             )
             return RouteDecision("cloud", cloud_model, local_model, alias, complexity, reason)

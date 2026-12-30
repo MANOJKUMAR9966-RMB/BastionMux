@@ -57,7 +57,7 @@ def main():
     warm = sorted(latencies[1:]) if len(latencies) > 1 else sorted(latencies)
     p50 = warm[len(warm) // 2]
 
-    print("=== Aegis Airlock Evaluation Suite ===")
+    print("=== BastionMux Airlock Evaluation Suite ===")
     print(f"Total Samples : {len(DATASET)} ({tp + fn} positive, {tn + fp} benign)")
     print(f"Confusion     : TP={tp} | FP={fp} | TN={tn} | FN={fn}")
     print(f"Precision     : {precision * 100:.1f}%")

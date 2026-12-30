@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 import duckdb
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "aegis_v20.duckdb"
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "BastionMux_v20.duckdb"
 
 
 class TelemetryStore:
@@ -79,7 +79,7 @@ class TelemetryStore:
                 span["trace_id"],
                 span.get("timestamp_utc", now_iso),
                 span.get("tenant_id", "default"),
-                span.get("alias", "aegis/auto"),
+                span.get("alias", "BastionMux/auto"),
                 span.get("route", "local"),
                 span.get("model", "qwen2.5:3b"),
                 span.get("route_reason", ""),

@@ -1,4 +1,4 @@
-# BastionMux (AEGIS)
+# BastionMux (BastionMux)
 
 Hybrid local-and-cloud AI inference router with privacy airlock, sub-5ms TTL caching, and asynchronous DuckDB telemetry.
 
@@ -12,5 +12,5 @@ Hybrid local-and-cloud AI inference router with privacy airlock, sub-5ms TTL cac
 ## Quick Start (Windows)
 1. Ensure Ollama is running (`ollama run qwen2.5:3b`).
 2. Add `GEMINI_API_KEY` inside `backend/.env` (optional for local-only mode).
-3. Double-click `start_aegis.bat` and open `http://localhost:5173`.
+3. Double-click `start_BastionMux.bat` and open `http://localhost:5173`.
 

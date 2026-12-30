@@ -25,7 +25,7 @@ router = APIRouter()
 
 class StreamAskRequest(BaseModel):
     prompt: str
-    alias: str = "aegis/auto"
+    alias: str = "BastionMux/auto"
 
 
 def _sse(event: str, data: dict) -> str:
@@ -35,12 +35,12 @@ def _sse(event: str, data: dict) -> str:
 @router.post("/ask/stream")
 async def ask_stream(
     req: StreamAskRequest,
-    x_aegis_key: Optional[str] = Header(default=None),
+    x_BastionMux_key: Optional[str] = Header(default=None),
 ):
     trace = RequestTrace()
 
     # 1. Governance & Rate Limit (checked BEFORE opening SSE 200 stream)
-    policy, resolved_alias, auth_err = resolve_key_and_alias(x_aegis_key, req.alias)
+    policy, resolved_alias, auth_err = resolve_key_and_alias(x_BastionMux_key, req.alias)
     if auth_err or policy is None or resolved_alias is None:
         raise HTTPException(status_code=403, detail=auth_err or "Forbidden")
 

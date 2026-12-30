@@ -46,14 +46,14 @@ def run_benchmark():
 
     # 3. Two-tier cache (L1 exact & L2 semantic)
     cache = TwoTierCache(max_entries=100, ttl_s=60.0, l2_threshold=0.70)
-    cache.set("dev-student", "aegis/auto", "What is BFS algorithm in one line?", {"response": "Level-order traversal."})
+    cache.set("dev-student", "BastionMux/auto", "What is BFS algorithm in one line?", {"response": "Level-order traversal."})
 
     l1_ms, l2_ms = [], []
     for _ in range(50):
-        l1_ms.append(cache.get("dev-student", "aegis/auto", "What is BFS algorithm in one line?").cache_ms)
-        l2_ms.append(cache.get("dev-student", "aegis/auto", "explain bfs algorithm briefly").cache_ms)
+        l1_ms.append(cache.get("dev-student", "BastionMux/auto", "What is BFS algorithm in one line?").cache_ms)
+        l2_ms.append(cache.get("dev-student", "BastionMux/auto", "explain bfs algorithm briefly").cache_ms)
 
-    cross_tenant = cache.get("guest-demo", "aegis/auto", "What is BFS algorithm in one line?")
+    cross_tenant = cache.get("guest-demo", "BastionMux/auto", "What is BFS algorithm in one line?")
     print(
         f"[Cache L1]    p50={percentile(l1_ms, 50)}ms | p95={percentile(l1_ms, 95)}ms"
     )
@@ -63,7 +63,7 @@ def run_benchmark():
     )
 
     # 4. Governance & Circuit Breaker
-    _, _, err_bad = resolve_key_and_alias("strict-private-key", "aegis/flagship")
+    _, _, err_bad = resolve_key_and_alias("strict-private-key", "BastionMux/flagship")
     cb = CircuitBreaker(name="bench", failure_threshold=2, recovery_timeout_s=0.1)
     cb.record_failure()
     cb.record_failure()

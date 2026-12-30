@@ -36,7 +36,7 @@ app.add_middleware(
 
 class AskRequest(BaseModel):
     prompt: str
-    alias: str = "aegis/auto"
+    alias: str = "BastionMux/auto"
 
 
 async def _call_ollama(model: str, prompt: str, max_tokens: int) -> str:
@@ -118,13 +118,13 @@ def get_redactions(limit: int = Query(default=50, ge=1, le=500)) -> Dict[str, An
 async def ask(
     req: AskRequest,
     response: Response,
-    x_aegis_key: Optional[str] = Header(default=None),
+    x_BastionMux_key: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
     trace = RequestTrace()
     response.headers["X-Trace-ID"] = trace.trace_id
 
     # 1. Governance: Virtual Key + Alias check
-    policy, resolved_alias, auth_err = resolve_key_and_alias(x_aegis_key, req.alias)
+    policy, resolved_alias, auth_err = resolve_key_and_alias(x_BastionMux_key, req.alias)
     if auth_err or policy is None or resolved_alias is None:
         raise HTTPException(status_code=403, detail=auth_err or "Forbidden")
 
