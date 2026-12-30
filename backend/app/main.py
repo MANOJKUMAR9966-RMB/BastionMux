@@ -73,10 +73,10 @@ async def _call_gemini(model: str, prompt: str, max_tokens: int) -> str:
 def health() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "version": "20.0.0",
         "cpp_airlock_ready": CPP_BIN.exists(),
         "cloud_configured": bool(GEMINI_API_KEY),
         "circuit": cloud_breaker.status(),
+        "simulate_cloud_failure": SIMULATE_CLOUD_FAILURE,
     }
 
 
@@ -256,6 +256,8 @@ async def ask(
 
     if decision.route == "cloud":
         try:
+            if SIMULATE_CLOUD_FAILURE:
+                raise RuntimeError("Simulated cloud outage enabled via ControlBar")
             raw_answer = await _call_gemini(decision.model, air_in.sanitized_text, policy.max_output_tokens)
             cloud_breaker.record_success()
         except Exception as exc:
@@ -377,3 +379,4 @@ async def tenant_rate_limit_middleware(request, call_next):
         response.headers["X-RateLimit-Remaining"] = str(remaining)
         return response
     return await call_next(request)
+

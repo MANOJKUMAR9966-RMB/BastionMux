@@ -10,3 +10,6 @@ frontend/dist/
 *.duckdb.wal
 __pycache__/
 *.pyc
+
+backend/data/*.duckdb
+backend/data/*.duckdb.wal

@@ -2,7 +2,11 @@ import React from "react";
 
 export default function ControlBar({ health, onRefresh }) {
   const isFailure = Boolean(health?.simulate_cloud_failure);
-  const circuit = health?.circuit_state || health?.circuit || (isFailure ? "OPEN" : "CLOSED");
+  const rawCircuit = health?.circuit_state ?? health?.circuit;
+  const circuit =
+    typeof rawCircuit === "string"
+      ? rawCircuit
+      : rawCircuit?.state || (isFailure ? "OPEN" : "CLOSED");
 
   const toggleCloudFailure = async () => {
     const next = !isFailure;
@@ -22,7 +26,7 @@ export default function ControlBar({ health, onRefresh }) {
         <div className="brand-mark">A</div>
         <div>
           <div className="brand-title">
-            AEGIS Engine <span className="version-pill">v21.0</span>
+            AEGIS Engine
           </div>
         </div>
         <div className="brand-divider" />
@@ -38,7 +42,7 @@ export default function ControlBar({ health, onRefresh }) {
         </span>
         <span className={`pill ${circuit === "OPEN" ? "pill-circuit-open" : "pill-circuit"}`}>
           <span className="dot" />
-          Circuit: {circuit}
+          Circuit: {String(circuit)}
         </span>
         <button
           type="button"
@@ -53,3 +57,4 @@ export default function ControlBar({ health, onRefresh }) {
     </header>
   );
 }
+

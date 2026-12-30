@@ -10,11 +10,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from app.typo_guard import normalize_typo_secrets
 
 CPP_BIN = Path(__file__).resolve().parent.parent / "cpp" / "airlock_core.exe"
 
 ENTITY_POLICIES: Dict[str, str] = {
-    "password": "MASK",
+    "password": "REFUSE",
     "api_key": "REFUSE",
     "high_entropy_secret": "REFUSE",
     "credit_card": "REFUSE",
@@ -25,7 +26,7 @@ ENTITY_POLICIES: Dict[str, str] = {
 }
 
 REGEX_PATTERNS: List[Tuple[str, re.Pattern]] = [
-    ("password", re.compile(r"(?i)(password|passwd|pwd)\s*[:=]\s*([^\s,;]+)")),
+    ("password", re.compile(r"(?i)(password|passwd|pwd)(?:\s*[:=]\s*|\s+is\s+)([^\s,;]+)")),
     ("api_key", re.compile(r"(?i)\b(AIza[0-9A-Za-z\-_]{20,}|sk-[0-9A-Za-z]{20,}|api[_-]?key\s*[:=]\s*[^\s,;]+)")),
     ("aadhaar", re.compile(r"\b\d{4}\s\d{4}\s\d{4}\b")),
     ("pan", re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b")),
@@ -65,7 +66,7 @@ class _CppAirlockDaemon:
     def scan(self, text: str) -> Optional[Dict[str, List[str]]]:
         if not self._bin.exists():
             return None
-        safe_line = text.replace("\r", " ").replace("\n", " ")
+        safe_line = normalize_typo_secrets(text.replace("\r", " ").replace("\n", " "))
         with self._lock:
             for _ in range(2):  # retry once if pipe restarted
                 try:
@@ -169,6 +170,7 @@ def _apply_policy(entity_type: str, value: str, vault: Dict[str, str], counter: 
 
 
 def scan_and_sanitize(text: str, direction: str = "request") -> AirlockResult:
+    text = normalize_typo_secrets(text)
     start = time.perf_counter()
     sanitized = text
     flags: List[str] = []
@@ -268,3 +270,5 @@ def rehydrate_response(text: str, vault: Dict[str, str]) -> str:
 def inspect_prompt(prompt: str) -> Tuple[bool, List[str]]:
     res = scan_and_sanitize(prompt, direction="request")
     return res.is_sensitive, res.flags
+
+

@@ -65,4 +65,5 @@ class CircuitBreaker:
 
 
 # Shared gateway singleton for Cloud Gemini
-cloud_breaker = CircuitBreaker(name="gemini-2.5-flash", failure_threshold=3, recovery_timeout_s=30.0)
+cloud_breaker = CircuitBreaker(name="gemini-3.5-flash-lite", failure_threshold=3, recovery_timeout_s=30.0)
+

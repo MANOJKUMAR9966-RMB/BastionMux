@@ -28,6 +28,7 @@ export default function App() {
     saved_usd: 0,
   });
   const [history, setHistory] = useState([]);
+  const [allSpans, setAllSpans] = useState([]);
   const [redactions, setRedactions] = useState([]);
   const [routeFilter, setRouteFilter] = useState("");
   const [activeTab, setActiveTab] = useState("spans");
@@ -35,10 +36,11 @@ export default function App() {
   const refreshObservability = useCallback(async () => {
     try {
       const hUrl = `${API_BASE}/history?limit=50${routeFilter ? `&route=${routeFilter}` : ""}`;
-      const [hRes, tRes, histRes, redRes] = await Promise.all([
+      const [hRes, tRes, histRes, allRes, redRes] = await Promise.all([
         fetch(`${API_BASE}/health`),
         fetch(`${API_BASE}/telemetry`),
         fetch(hUrl),
+        fetch(`${API_BASE}/history?limit=50`),
         fetch(`${API_BASE}/redactions?limit=50`),
       ]);
       if (hRes.ok) setHealth(await hRes.json());
@@ -49,6 +51,10 @@ export default function App() {
       if (histRes.ok) {
         const data = await histRes.json();
         setHistory(Array.isArray(data) ? data : data.items || data.history || []);
+      }
+      if (allRes.ok) {
+        const allData = await allRes.json();
+        setAllSpans(Array.isArray(allData) ? allData : allData.items || allData.history || []);
       }
       if (redRes.ok) {
         const r = await redRes.json();
@@ -86,6 +92,7 @@ export default function App() {
       if (!res.ok) {
         const errText = await res.text();
         setError(`HTTP ${res.status}: ${errText}`);
+        await refreshObservability();
         return;
       }
 
@@ -134,6 +141,19 @@ export default function App() {
     if (r.includes("local")) return "badge-route badge-local";
     if (r.includes("block") || r.includes("airlock")) return "badge-route badge-blocked";
     return "badge-route badge-cloud";
+  };
+
+  const formatCacheLabel = (tier = "") => {
+    const t = String(tier).toUpperCase();
+    if (t === "L1") return "Cached (L1)";
+    if (t === "L2") return "Cached (L2)";
+    if (t === "MISS") return "Fresh";
+    return tier || "-";
+  };
+
+  const shortId = (id = "") => {
+    if (!id) return "-";
+    return id.length > 11 ? `${id.slice(0, 10)}…` : id;
   };
 
   return (
@@ -251,8 +271,8 @@ export default function App() {
                   onChange={(e) => setAlias(e.target.value)}
                 >
                   <option value="aegis/auto">aegis/auto</option>
-                  <option value="aegis/local">aegis/local</option>
-                  <option value="aegis/cloud">aegis/cloud</option>
+                  <option value="aegis/private">aegis/private (local only)</option>
+                  <option value="aegis/flagship">aegis/flagship (cloud Gemini)</option>
                 </select>
               </div>
 
@@ -316,10 +336,10 @@ export default function App() {
           </div>
         </div>
 
-        <AnalyticsChart spans={history} />
+        <AnalyticsChart spans={allSpans} />
       </section>
 
-      {/* Telemetry Table */}
+      {/* Activity Log / Telemetry Table */}
       <section className="panel">
         <div className="table-toolbar">
           <div className="tabs">
@@ -328,14 +348,14 @@ export default function App() {
               className={`tab-btn ${activeTab === "spans" ? "active" : ""}`}
               onClick={() => setActiveTab("spans")}
             >
-              Request Spans ({stats.total_requests || history.length})
+              Activity Log ({stats.total_requests || history.length})
             </button>
             <button
               type="button"
               className={`tab-btn ${activeTab === "redactions" ? "active" : ""}`}
               onClick={() => setActiveTab("redactions")}
             >
-              Redaction Audit ({stats.airlock_blocks || redactions.length})
+              Security Blocks ({stats.airlock_blocks || redactions.length})
             </button>
           </div>
 
@@ -347,10 +367,10 @@ export default function App() {
                 value={routeFilter}
                 onChange={(e) => setRouteFilter(e.target.value)}
               >
-                <option value="">All Routes</option>
-                <option value="cache">cache</option>
-                <option value="local">local</option>
-                <option value="cloud">cloud</option>
+                <option value="">All Sources</option>
+                <option value="cache">Cache</option>
+                <option value="local">Local (Ollama)</option>
+                <option value="cloud">Cloud (Gemini)</option>
               </select>
             )}
             <button type="button" className="btn-secondary" onClick={refreshObservability}>
@@ -359,38 +379,51 @@ export default function App() {
           </div>
         </div>
 
+        <div
+          style={{
+            padding: "6px 16px 10px",
+            fontSize: 11.5,
+            color: "var(--ink-muted)",
+            borderBottom: "1px solid var(--border)",
+          }}
+        >
+          Every request traced in real time — showing whether it was answered locally, via Gemini, from cache, or blocked by the Airlock.
+        </div>
+
         <div className="table-wrap">
           {activeTab === "spans" ? (
             <table className="telemetry">
               <thead>
                 <tr>
-                  <th>Trace ID</th>
-                  <th>Tenant</th>
-                  <th>Route</th>
-                  <th>Cache</th>
-                  <th>Total ms</th>
-                  <th>Saved USD</th>
-                  <th>Reason</th>
+                  <th>ID</th>
+                  <th>User / Key</th>
+                  <th>Answered By</th>
+                  <th>Speed / Source</th>
+                  <th>Time</th>
+                  <th>Saved</th>
+                  <th>Note</th>
                 </tr>
               </thead>
               <tbody>
                 {history.length === 0 ? (
                   <tr>
                     <td colSpan={7} style={{ color: "var(--ink-muted)" }}>
-                      No request spans yet. Send a prompt above to populate live telemetry.
+                      No requests recorded yet. Send a prompt above to see live activity.
                     </td>
                   </tr>
                 ) : (
                   history.map((row, i) => (
                     <tr key={row.trace_id || i}>
-                      <td className="mono">{row.trace_id || "-"}</td>
+                      <td className="mono" title={row.trace_id || ""}>
+                        {shortId(row.trace_id)}
+                      </td>
                       <td>{row.tenant || row.tenant_id || "dev-student"}</td>
                       <td>
                         <span className={routeBadgeClass(row.route)}>
                           {row.route || "unknown"}
                         </span>
                       </td>
-                      <td>{row.cache_tier || row.cache || "-"}</td>
+                      <td>{formatCacheLabel(row.cache_tier || row.cache)}</td>
                       <td className="mono">
                         {Number(row.total_ms ?? row.latency_ms ?? 0).toFixed(1)} ms
                       </td>
@@ -405,9 +438,9 @@ export default function App() {
             <table className="telemetry">
               <thead>
                 <tr>
-                  <th>Trace ID</th>
-                  <th>Tenant</th>
-                  <th>Rule / Finding</th>
+                  <th>ID</th>
+                  <th>User / Key</th>
+                  <th>What Was Caught</th>
                   <th>Action</th>
                 </tr>
               </thead>
@@ -415,18 +448,20 @@ export default function App() {
                 {redactions.length === 0 ? (
                   <tr>
                     <td colSpan={4} style={{ color: "var(--ink-muted)" }}>
-                      No redactions recorded yet. Try sending a prompt containing an email or API key.
+                      No leaks blocked yet. Try sending a prompt containing a password, email, or API key.
                     </td>
                   </tr>
                 ) : (
                   redactions.map((row, i) => (
                     <tr key={row.trace_id || i}>
-                      <td className="mono">{row.trace_id || "-"}</td>
+                      <td className="mono" title={row.trace_id || ""}>
+                        {shortId(row.trace_id)}
+                      </td>
                       <td>{row.tenant || row.tenant_id || "dev-student"}</td>
                       <td>{row.reason || row.rule || row.finding || "sensitive_data"}</td>
                       <td>
                         <span className="badge-route badge-blocked">
-                          {row.action || "REDACTED"}
+                          {row.action || "BLOCKED"}
                         </span>
                       </td>
                     </tr>

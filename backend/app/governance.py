@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Tuple
 MODEL_ALIASES: Dict[str, Dict[str, str]] = {
     "aegis/auto": {
         "local": "qwen2.5:3b",
-        "cloud": "gemini-2.5-flash",
+        "cloud": "gemini-3.5-flash-lite",
         "description": "Smart routing between local GPU and cloud based on complexity and privacy.",
     },
     "aegis/private": {
@@ -15,7 +15,7 @@ MODEL_ALIASES: Dict[str, Dict[str, str]] = {
     },
     "aegis/flagship": {
         "local": "qwen2.5:3b",
-        "cloud": "gemini-2.5-flash",
+        "cloud": "gemini-3.5-flash-lite",
         "description": "Prefers cloud reasoning when safe and available; falls back to local.",
     },
 }
@@ -86,3 +86,4 @@ def resolve_key_and_alias(
         )
 
     return policy, requested_alias, None
+
