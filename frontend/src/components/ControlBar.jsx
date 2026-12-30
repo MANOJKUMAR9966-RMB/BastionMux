@@ -26,7 +26,7 @@ export default function ControlBar({ health, onRefresh }) {
         <div className="brand-mark">A</div>
         <div>
           <div className="brand-title">
-            AEGIS Engine
+            BastionMux
           </div>
         </div>
         <div className="brand-divider" />
@@ -57,4 +57,5 @@ export default function ControlBar({ health, onRefresh }) {
     </header>
   );
 }
+
 
