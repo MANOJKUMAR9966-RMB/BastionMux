@@ -17,7 +17,7 @@ def percentile(values, p):
 
 
 def run_benchmark():
-    print("=== Aegis Engine v20.0 Benchmark ===")
+    print("=== BastionMux v20.0 Benchmark ===")
 
     # 1. C++ Airlock hot path
     prompts = [

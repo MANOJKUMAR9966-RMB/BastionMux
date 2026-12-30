@@ -23,7 +23,7 @@ from app.tracing import RequestTrace
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434/api/generate")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-app = FastAPI(title="Aegis Engine v20.0 Control Plane", version="20.0.0")
+app = FastAPI(title="BastionMux v20.0 Control Plane", version="20.0.0")
 
 app.add_middleware(
     CORSMiddleware,
